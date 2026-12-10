@@ -106,7 +106,7 @@
     "@deepseek-ai/dsh-subprocess": "0.2.3-alpha.3"
   },
   "dependencies": {
-    "@unicode/unicode-15.0.0": "2.1.0",
+    "@unicode/unicode-15.0.0": "2.1.1",
     "zod": "^4.0.0"
   }
 }

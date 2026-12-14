@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { Context, Service } from '@deepseek-ai/cordis'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
-import { SessionStore } from './session-fixture.js'
+import { SessionData, SessionStore } from './session-fixture.js'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { ToolsService, defineTool } from '@deepseek-ai/dsh-tools'
 import { LlmRuntime, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -160,6 +160,7 @@ class DelayedProjections extends SessionProjectionRegistry {
 try {
   await ctx.plugin(LocalSubprocess)
   await ctx.plugin(class Policy extends Service { constructor(ctx) { super(ctx, 'sandboxPolicy') } })
+  if (SessionData) await ctx.plugin(SessionData)
   await ctx.plugin(DelayedProjections)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })

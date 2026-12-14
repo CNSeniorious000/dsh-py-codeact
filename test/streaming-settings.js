@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import { defineTool, ToolsService } from '@deepseek-ai/dsh-tools'
-import { SessionStore } from './session-fixture.js'
+import { SessionData, SessionStore } from './session-fixture.js'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -25,6 +25,7 @@ for (const missing of ['sessions', 'llm']) {
   try {
     await ctx.plugin(LocalSubprocess)
     await ctx.plugin(class Policy extends Service { constructor(ctx) { super(ctx, 'sandboxPolicy') } })
+    if (SessionData) await ctx.plugin(SessionData)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolsService)
     for (const [name, service] of [['sessions', SessionStore], ['sessionProjections', SessionProjectionRegistry], ['llm', LlmRuntime]]) if (name !== missing) await ctx.plugin(service)

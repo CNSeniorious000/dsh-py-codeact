@@ -17,9 +17,9 @@ import { join } from 'node:path'
 export async function createHost({ stream, streaming = true, id = 'streaming-test', config = {}, setup, persistence = true } = {}) {
   const ctx = new Context(), directory = await mkdtemp(join(tmpdir(), 'dsh-streaming-'))
   try {
+    if (SessionData) await ctx.plugin(SessionData)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SessionStore)
-    if (SessionData) await ctx.plugin(SessionData)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
     await ctx.plugin(LlmRuntime)
@@ -44,7 +44,7 @@ export async function createHost({ stream, streaming = true, id = 'streaming-tes
     ctx.on('agent/pre-step', async (payload, next) => payload.step > 1 ? { kind: 'reject' } : next())
     const frames = []
     ctx.on('agent/assistant-stream', ({ frame }) => { frames.push(frame) }, { global: true })
-    await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 })
+    await ctx.plugin(AgentLoop, { maxParallelToolCalls: 1 })
     const handle = await ctx.agents.create({ sessionId: id, agentOptions: { provider: 'fixture', model: 'controlled' }, meta: { cwd: process.cwd() } })
     const { agent } = handle
     const { session } = agent

@@ -97,13 +97,6 @@ async function assertNoRecoveryRows(page) {
   assert.equal(await page.locator('tr[data-kind="context"]').getByText('—', { exact: true }).count(), 0, 'Trajectory shows blank Python recovery rows')
 }
 
-async function openProgram(owner) {
-  const toggle = owner.locator('[data-program-call] [aria-expanded]').first()
-  await toggle.waitFor()
-  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
-  await owner.locator('[data-tool="python"]').waitFor()
-}
-
 async function inspect(page, callId) {
   const child = page.locator(`[data-chat-call-id="${callId}"]`)
   await child.locator('[data-sample="bash"]').click()
@@ -142,7 +135,7 @@ try {
     identities[name] = { version: metadata.version, sha256: createHash('sha256').update(await readFile(entry)).digest('hex') }
   }
   await writeFile(join(directory, 'installed.json'), JSON.stringify(identities, null, 2))
-  const programRows = (await readFile(join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-tool/package.json')), 'lib/client.js'), 'utf8')).includes('data-program-call')
+  const hoverInspect = (await readFile(join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-tool/package.json')), 'lib/client.js'), 'utf8')).includes('data-inspect-scope')
   await cp(new URL('./web-fixture.js', import.meta.url), join(directory, 'fixture.js'))
   const { chromium } = require('playwright')
   await run(process.execPath, [join(dirname(require.resolve('playwright/package.json')), 'cli.js'), 'install', 'chromium'])
@@ -153,7 +146,6 @@ try {
   for (const mode of ['whole', 'stream', 'stop', 'approval-whole', 'approval', 'custom-stop']) {
     const streaming = !['whole', 'approval-whole'].includes(mode), needsApproval = mode.startsWith('approval'), stopped = mode.endsWith('stop')
     const toolName = mode === 'custom-stop' ? 'execute_python' : 'python', title = toolName === 'python' ? 'CodeAct' : 'Tool call'
-    const grouped = programRows && toolName === 'python'
     const caseDirectory = join(directory, mode), profile = join(caseDirectory, 'home/profiles/web')
     await rm(caseDirectory, { recursive: true, force: true })
     await mkdir(profile, { recursive: true })
@@ -194,15 +186,11 @@ try {
       else await until(effects, values => values.length === 1, 'the streaming prefix did not execute')
       await expand(page)
       await assertNoRecoveryRows(page)
-      const owner = page.locator('[data-chat-call-id="codeact-web-call"]'), card = owner.locator(`[data-tool="${toolName}"]`)
-      await owner.getByText('Verify incremental execution', { exact: toolName === 'python' }).waitFor()
-      if (grouped) {
-        await owner.locator('[data-program-call]').waitFor()
-        assert.equal(await card.count(), 0, 'the program starts folded')
-        if (streaming) await openProgram(owner)
-      } else await card.getByText(title, { exact: true }).waitFor()
+      const card = page.locator(`[data-tool="${toolName}"]`)
+      await card.getByText(title, { exact: true }).waitFor()
+      await card.getByText(toolName === 'python' ? 'Verify incremental execution' : /Verify incremental execution/, { exact: toolName === 'python' }).waitFor()
       if (streaming) {
-        const [first] = await effects()
+        const owner = page.locator('[data-chat-call-id="codeact-web-call"]'), [first] = await effects()
         assert.equal(await owner.count(), 1, 'the streaming parent must not split into separate cards')
         await owner.locator(`[data-tool="${toolName}"]`).getByText(title, { exact: true }).waitFor()
         await owner.locator(`[data-chat-call-id="${first.callId}"]`).waitFor()
@@ -247,23 +235,27 @@ try {
       if (stopped) assert.equal(await exists(join(caseDirectory, 'approval-effects')), false, 'Stop executed the pending command')
       await page.getByRole('tab', { name: 'Chat', exact: true }).click()
       await expand(page, true)
-      if (grouped) await openProgram(owner)
       if (!stopped) {
+        // CodeAct owns the top-level row. Opening its source must not gate the child tools.
+        assert.equal(await card.evaluate(el => el.closest('[data-program-call]') === null), true)
+        const child = page.locator(`[data-chat-call-id="${firstDispatch.callId}"]`)
+        await child.waitFor()
+        const separator = card.locator('[class$="_sep"]')
+        assert.ok(await separator.evaluate(el => el.getBoundingClientRect().width > 0 && parseFloat(getComputedStyle(el).marginLeft) > 0))
         await card.getByText('CodeAct', { exact: true }).click()
         const output = card.getByText(/CODEACT_WEB_COUNTER 1/)
         await output.waitFor()
         assert.equal(await output.evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap')
-        if (grouped) {
+        if (hoverInspect) {
           const inspectButton = card.getByRole('button', { name: 'Inspect', exact: true })
           await page.mouse.move(0, 0)
           await page.waitForFunction(el => getComputedStyle(el).opacity === '0', await inspectButton.elementHandle())
           await card.hover()
           await page.waitForFunction(el => getComputedStyle(el).opacity === '1', await inspectButton.elementHandle())
-          await owner.locator('[data-program-call] [aria-expanded="true"]').first().click()
-          await owner.locator('[data-chat-call-id]').first().waitFor({ state: 'detached' })
-          assert.equal(await card.count(), 0)
-          await openProgram(owner)
         }
+        await card.getByText('CodeAct', { exact: true }).click()
+        await output.waitFor({ state: 'hidden' })
+        await child.waitFor()
       }
       inspected ??= await until(inspectedCall, Boolean, 'native bash did not settle')
       if (!selectedKey) selectedKey = await inspect(page, inspected.subCallId)
@@ -278,7 +270,6 @@ try {
       await expand(page, true)
       await assertNoRecoveryRows(page)
       // An aborted prefix has no persisted complete arguments; its known Python parent and children still survive.
-      if (grouped) await openProgram(page.locator('[data-chat-call-id="codeact-web-call"]'))
       await page.locator(`[data-tool="${toolName}"]`).getByText(title, { exact: true }).waitFor()
       if (toolName !== 'python') assert.equal(await page.locator('[data-tool="python"]').count(), 0, 'restoration must preserve the actual tool name')
       if (!stopped) await page.getByText('Verify incremental execution', { exact: true }).waitFor()

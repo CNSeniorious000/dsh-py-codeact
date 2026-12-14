@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm'
 import test from 'node:test'
 
 const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
-function harness(querySelector = () => null) {
+function harness() {
   let bundle
   const stops = [], definitions = new Map(), views = new Map(), listeners = new Set(), slots = new Map(), slotListeners = new Map(), factories = new Map(), profile = { arrayVisits: 0 }
   const notify = (subscribers) => { for (const listener of [...subscribers ?? []]) listener() }
@@ -31,10 +31,10 @@ function harness(querySelector = () => null) {
   const ctx = { slots: slotService, uiConversation: { events, views: { register(definition) { assert.ok(!views.has(definition.target)); views.set(definition.target, definition); return () => views.delete(definition.target) } },
     binding(sessionId) { assert.equal(sessionId, 'session'); return { target(name) { assert.equal(name, 'py-codeact-source'); return target } } },
   }, effect: setup => own(setup()), inject(services, setup) { if (services.includes('uiConversation')) setup(ctx) } }
-  const sandbox = createContext({ window: { __ModuleLoader__: { load: value => { bundle = value } } }, document: { querySelector }, profile })
+  const sandbox = createContext({ window: { __ModuleLoader__: { load: value => { bundle = value } } }, document: { querySelector: () => null }, profile })
   // Count copied array entries, rather than relying on machine-dependent elapsed time to catch quadratic delta retention.
   runInContext('Array.prototype[Symbol.iterator] = function* () { for (let i = 0; i < this.length; i++) { profile.arrayVisits++; yield this[i] } }', sandbox)
-  runInContext(source, sandbox); bundle.factory(() => ({ createElement: (type, props) => ({ type, props }) })).apply(ctx)
+  runInContext(source, sandbox); bundle.factory(() => ({ createElement() {} })).apply(ctx)
   return { events, definitions, views, target, slots: slotService, factories, profile, close() { while (stops.length) stops.pop()?.(); assert.equal(listeners.size, 0); assert.equal(views.size, 0); for (const set of slotListeners.values()) assert.equal(set.size, 0) } }
 }
 function native(kind = 'tool-call') {
@@ -72,34 +72,6 @@ test('the mirrored tool tree receives the chat presentation hook on DSH 0.2.3-al
     const props = component({ node: { kind }, usePyCodeActSource: () => undefined, usePresentation, renderFactorySlot: (_, owner) => owner })
     assert.equal(props.usePresentation, usePresentation)
   }
-  h.close()
-})
-
-test('only the private program header sees the alias, even with a real PTC child', () => {
-  let mounted = false
-  const h = harness(selector => mounted && selector.includes('/ProgramCallRow.module.css'))
-  const key = 'tool.call.toolview', child = { name: 'run_code' }
-  h.slots.register({ name: 'conversation.chat.node', key: 'tool-call', children: { [key]: { kind: 'keyed' } } }, function NativeTree() {})
-  const render = root => h.factories.get('py-codeact.tool-tree').component({ node: { data: { root } }, renderSlot: (_, owner, options) => ({ owner, options }) }).props
-  const call = Object.freeze({ name: 'python', argsRaw: '{"code":"private_source"}' })
-  assert.equal(render(call).node.data.root, call)
-  mounted = true
-  for (const root of [{ ...call, phase: 'preparing' }, { ...call, phase: 'start' }, { kind: 'tool', call }]) {
-    const original = Object.freeze({ ...root, subCalls: Object.freeze([child]) })
-    const props = render(original), program = props.node.data.root
-    assert.equal((program.call ?? program).name, 'run_code')
-    assert.doesNotMatch((program.call ?? program).argsRaw, /private_source/)
-    assert.equal(program.subCalls, original.subCalls)
-    const options = { entryKey: 'run_code' }
-    const source = props.renderSlot(key, { block: program, toolName: 'run_code' }, options)
-    assert.equal(source.options.entryKey, 'python')
-    assert.equal(source.owner.toolName, 'python')
-    assert.equal(source.owner.block, original)
-    const nested = props.renderSlot(key, { block: program.subCalls[0], toolName: program.subCalls[0].name }, options)
-    assert.equal(nested.owner.block, child)
-    assert.equal(nested.options.entryKey, 'run_code')
-  }
-  for (const root of [child, { name: 'execute_python' }, { kind: 'tool', call, error: { code: 'AUTO_REVIEW_DENIED' } }]) assert.equal(render(root).node.data.root, root)
   h.close()
 })
 

@@ -85,7 +85,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu, macos, windows]
-        dsh: [0.2.1-rc.2, 0.2.2-rc.1, 0.2.2-rc.2]
+        dsh: [0.2.1-rc.2, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.3-alpha.4]
       fail-fast: false
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15
@@ -107,9 +107,11 @@ jobs:
             if (version === "0.2.1-rc.2") {
               p.devDependencies["@deepseek-ai/cordis"] = "4.0.5";
               p.devDependencies["@deepseek-ai/schemastery"] = "3.18.5";
-            } else if (version.startsWith("0.2.3-")) {
-              p.devDependencies["@deepseek-ai/cordis"] = "4.2.0-alpha.2";
-              p.devDependencies["@deepseek-ai/schemastery"] = "3.20.0-alpha.2";
+            } else if (version === "0.2.3-alpha.4") {
+              p.devDependencies["@deepseek-ai/cordis"] = "4.2.0-alpha.3";
+              p.devDependencies["@deepseek-ai/schemastery"] = "3.20.0-alpha.3";
+              p.devDependencies["@deepseek-ai/dsh-session-store"] = version;
+              p.devDependencies["@deepseek-ai/dsh-session-data-persisted"] = version;
             } else {
               p.devDependencies["@deepseek-ai/cordis"] = "4.1.0";
               p.devDependencies["@deepseek-ai/schemastery"] = "3.19.0";

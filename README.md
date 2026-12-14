@@ -150,15 +150,16 @@ Set `mode: both` to keep the native schemas alongside — useful while debugging
 
 ## The `CodeAct` card
 
-The browser half registers `tool.call.toolview` under `key: 'python'`, giving the call its own card:
+The browser half registers `tool.call.toolview` under `key: 'python'`. On DSH 0.2.3-alpha.3 and later, the native PTC header folds the Python source row and its subcalls together. Verbose keeps the group open on hosts that support it. Earlier hosts keep the flat **CodeAct · description** row.
 
 ```
-CodeAct · count the markdown files at the root
-┌ python                                  copy ┐
-│ from __dsh__.tools import glob                │
-│ print(len(await glob(pattern="*.md")))        │
-└───────────────────────────────────────────────┘
-   Glob · *.md          ← native SUBTOOL row, untouched
+⌄ Search · count the markdown files at the root
+  ⌄ CodeAct
+    ┌ python                                  copy ┐
+    │ from __dsh__.tools import glob                │
+    │ print(len(await glob(pattern="*.md")))        │
+    └───────────────────────────────────────────────┘
+  Glob · *.md
 ```
 
 The code body is the shipped `CodeBlock` primitive with `lang: "python"`, so the highlighting, the language label, and the copy button are dsh's own.
@@ -171,7 +172,7 @@ summary = variant === 'others' ? `${toolName} · ${base}` : base
 body    = deriveBody(variant, argsRaw)                                     // unknown → raw args JSON
 ```
 
-and `classifyTool` reads a hardcoded map in which `run_code: 'code'` is the only entry that reaches the syntax-highlighted branch (with `lang: "typescript"` also hardcoded). `run_code` is a reserved name a plugin may not take. Upstream fix proposed in [discussion #4724](https://github.com/deepseek-ai/deepseek-harness/discussions/4724): let the call view carry `kind: 'execute'` plus a language.
+DSH hardcodes the tools eligible for a program header. The private Chat tree presents the Python root as `run_code` to select that header, then restores the original Python block before dispatching its source row. The registered tool, session events and Trajectory all keep the original name and call ID. [Discussion #4724](https://github.com/deepseek-ai/deepseek-harness/discussions/4724) proposes a first-class language-aware view.
 
 **SUBTOOL nesting survives by construction.** `ToolCallBranch` renders `block.subCalls` as *siblings* of the slot occupant:
 
@@ -181,7 +182,7 @@ children: [renderSlot('tool.call.toolview', owner, { entryKey: toolName, fallbac
 
 so a registered toolview replaces the card body only. The slot contract says the same: "registering is additive for your own tool".
 
-The card is hand-written in the client module system's factory form (a classic script registering a CJS factory) rather than bundled — this package has no build step, and the card needs only React plus one shipped primitive.
+The card uses shipped UI primitives and reads the host's `ToolRow` CSS module prefix at render time. Both stylesheet formats are supported.
 
 The key is the literal name `python`; a custom `toolName` falls back to the generic row.
 
@@ -233,7 +234,7 @@ The live preference belongs to the profile's `py-codeact-settings` entry, instal
 
 The plugin reads the same `agent/assistant-stream` events as the WebUI. [partial-python](https://github.com/promplate/partial-python) executes each stable statement once in the existing namespace; the final tool invocation joins that execution. Streaming execution uses the host's public plugin APIs. Source admission passes through the normal tool policy pipeline and is persisted before execution; bridged tools retain the step's tool set, sandbox policy, and approval checks. Streaming admission authorizes code that is still arriving, so retain whole-cell mode when approval must inspect the complete program.
 
-Streaming and whole-cell execution share the **CodeAct · description** card and native child tools. The [browser client](lib/client.js) projects children that arrive before the final parent call into Chat and Trajectory, including restored history. It uses official DSH extension points; no host fork or session migration is required, and opening history never replays code.
+Streaming and whole-cell execution share the **CodeAct** card and native child tools. The [browser client](lib/client.js) projects children that arrive before the final parent call into Chat and Trajectory, including restored history. Opening history never replays code.
 
 On DSH 0.2.2-rc.1, keep the client extension enabled when opening streaming history; the host's built-in projection cannot handle children recorded before their parent call.
 

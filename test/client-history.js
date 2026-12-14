@@ -65,6 +65,16 @@ test('production adapter claims only its child events in Chat and follows native
   h.close(); assert.deepEqual([...h.definitions.keys()], ['tool-call', 'trajectory-tool-call']); assert.equal(h.factories.size, 0)
 })
 
+test('the mirrored tool tree receives the chat presentation hook on DSH 0.2.3-alpha.4', () => {
+  const h = harness(), usePresentation = select => select({ programCallsOpen: true })
+  for (const kind of ['tool-call', 'py-codeact-stream']) {
+    const { component } = h.slots.entries('conversation.chat.node').find(entry => entry.options.key === kind)
+    const props = component({ node: { kind }, usePyCodeActSource: () => undefined, usePresentation, renderFactorySlot: (_, owner) => owner })
+    assert.equal(props.usePresentation, usePresentation)
+  }
+  h.close()
+})
+
 test('production delegates plan and question events while retaining them in its independent source', () => {
   const h = harness(); h.events.register(native())
   for (const [kind, name] of [['submitted-plan', 'exit_plan_mode'], ['answered-user-question', 'ask_user_question']]) {

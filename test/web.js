@@ -12,8 +12,7 @@ import { fileURLToPath } from 'node:url'
 // Test the published integration surface: registry DSH, a packed plugin, and its actual browser client.
 const repository = fileURLToPath(new URL('../', import.meta.url))
 const plugin = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8')), version = plugin.devDependencies['@deepseek-ai/dsh-tools']
-// The 0.2.3 line moved to the alpha toolchain; older hosts keep the versions their own peers declare.
-const [cordis, schemastery] = version.startsWith('0.2.3-') ? ['4.2.0-alpha.2', '3.20.0-alpha.2'] : ['4.1.0', '3.19.0']
+const { '@deepseek-ai/cordis': cordis, '@deepseek-ai/schemastery': schemastery } = plugin.devDependencies
 // Linux confinement replaces /tmp, so the packed worker and its interpreter must remain outside it.
 const requestedDirectory = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(homedir(), '.codeact-web-'))
 await mkdir(requestedDirectory, { recursive: true })
@@ -155,8 +154,9 @@ try {
       ...['session-title-llm', 'llm-deepseek', 'llm-deepseek-account', 'llm-pi-ai'].map(id => ({ id, disabled: true })),
       { id: 'directory-picker', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
       { id: 'workspace-controller', config: { documentsDirectory: caseDirectory } },
+      // The alpha.4 permission service requires the sandbox and approval defaults to match a single preset.
       { id: 'sandbox-policy', config: { mode: needsApproval ? 'workspace-write' : 'danger-full-access', workspaceRoot: caseDirectory } },
-      { id: 'approval', config: { policy: 'ask' } },
+      { id: 'approval', config: { policy: needsApproval ? 'ask' : 'never' } },
       { id: 'agent-default-model', config: { provider: 'codeact-web', model: 'controlled' } },
       { id: 'agent-preset-registry', config: { default: 'codeact-web' } },
       { id: 'py-codeact-settings', config: { streaming } },

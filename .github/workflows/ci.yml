@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Check formatting and lints
         run: |
           uvx ruff format --check --diff py/
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The suite spawns the real kernel, which builds its own PEP 723 environment — no separate Python setup, but uv has to be there.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - uses: actions/setup-node@v7
@@ -61,14 +61,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v7
         with:
           node-version: 26
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.23.0
+          version: 12.29.0
       - run: bun run test:web "${{ runner.temp }}/codeact-web"
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
@@ -85,13 +85,13 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu, macos, windows]
-        dsh: [0.2.1-rc.2, 0.2.2-rc.1, 0.2.2-rc.2]
+        dsh: [0.2.1-rc.2, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.3-alpha.4]
       fail-fast: false
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v7
         with:
@@ -107,9 +107,11 @@ jobs:
             if (version === "0.2.1-rc.2") {
               p.devDependencies["@deepseek-ai/cordis"] = "4.0.5";
               p.devDependencies["@deepseek-ai/schemastery"] = "3.18.5";
-            } else if (version.startsWith("0.2.3-")) {
-              p.devDependencies["@deepseek-ai/cordis"] = "4.2.0-alpha.2";
-              p.devDependencies["@deepseek-ai/schemastery"] = "3.20.0-alpha.2";
+            } else if (version === "0.2.3-alpha.4") {
+              p.devDependencies["@deepseek-ai/cordis"] = "4.2.0-alpha.3";
+              p.devDependencies["@deepseek-ai/schemastery"] = "3.20.0-alpha.3";
+              p.devDependencies["@deepseek-ai/dsh-session-store"] = version;
+              p.devDependencies["@deepseek-ai/dsh-session-data-persisted"] = version;
             } else {
               p.devDependencies["@deepseek-ai/cordis"] = "4.1.0";
               p.devDependencies["@deepseek-ai/schemastery"] = "3.19.0";
@@ -126,7 +128,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         if: matrix.dsh != '0.2.1-rc.2'
         with:
-          version: 12.23.0
+          version: 12.29.0
       - name: Run web tests
         if: matrix.dsh != '0.2.1-rc.2'
         run: bun run test:web "${{ runner.temp }}/codeact-web"
@@ -150,7 +152,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v7
         with:

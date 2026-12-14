@@ -1,5 +1,5 @@
 import { Context, Service } from '@deepseek-ai/cordis'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { SessionData, SessionStore } from './session-fixture.js'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import { AgentLoop } from '@deepseek-ai/dsh-agent-loop'
@@ -19,6 +19,7 @@ export async function createHost({ stream, streaming = true, id = 'streaming-tes
   try {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SessionStore)
+    if (SessionData) await ctx.plugin(SessionData)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
     await ctx.plugin(LlmRuntime)

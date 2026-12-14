@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionStore } from '@deepseek-ai/dsh-session'
+import { createSession, restoreSession, SessionData, SessionStore } from './session-fixture.js'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { ToolsService } from '@deepseek-ai/dsh-tools'
 import { createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -19,6 +19,7 @@ const record = (session, phase, data = {}) => recordSource(session, phase, { ...
 async function environment(options) {
   const ctx = new Context()
   new SessionStore(ctx)
+  if (SessionData) new SessionData(ctx)
   new SessionProjectionRegistry(ctx)
   new SystemPrompt(ctx, { includeHarnessIdentity: false })
   new ToolsService(ctx)
@@ -33,12 +34,12 @@ test('restored admission reports unknown outcome and denies exact-call replay', 
   let owner
   const env = await environment({ ownsCall: (agent, callId) => agent === owner && callId === identity.callId })
   try {
-    const session = env.ctx.sessions.create('original', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'original')
     owner = { session }
     record(session, 'start')
     assert.equal(env.recovery.context(session, owner), '')
     assert.equal(env.ctx.tools.checkGuards({ agent: owner, callId: identity.callId }), undefined)
-    const restored = Session.create('restored', session.snapshotEvents(), { ...session.header, id: 'restored' })
+    const restored = await restoreSession(env.ctx, { ...session.header, id: 'restored' }, session.snapshotEvents())
     assert.ok((env.recovery.context(restored)).includes('execution outcome unknown'))
     assert.ok((env.recovery.context(restored)).includes('TOOL_NOT_STARTED'))
     assert.match(guardReason(env.ctx.tools.checkGuards({ agent: { session: restored }, callId: identity.callId })), /cannot be replayed/)
@@ -51,7 +52,7 @@ test('remounting the plugin on the same live session refuses ownerless admission
   const env = await environment({ ownsCall: () => true })
   const remounted = await environment()
   try {
-    const session = env.ctx.sessions.create('remounted', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'remounted')
     const agent = { session }
     record(session, 'start')
     assert.equal(session.firstLiveSeq, 0)
@@ -66,7 +67,7 @@ test('remounting the plugin on the same live session refuses ownerless admission
 test('later turns can reuse provider identities without settling an earlier unknown invocation', async () => {
   const env = await environment({ positionOf: (agent) => agent.position })
   try {
-    const session = env.ctx.sessions.create('reused', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'reused')
     const agent = { session, position: { turn: 1, step: 1 } }
     const streamId = (turn) => JSON.stringify([session.id, turn, 1, 'attempt-1', identity.callId])
     record(session, 'start', { streamId: streamId(1) })
@@ -84,7 +85,7 @@ test('later turns can reuse provider identities without settling an earlier unkn
 test('failed source remains model-visible after generic recovery and final errors', async () => {
   const env = await environment()
   try {
-    const session = env.ctx.sessions.create('failure', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'failure')
     record(session, 'start')
     record(session, 'result', { error: 'Connection lost after an effect' })
     assert.ok((env.recovery.context(session)).includes('Connection lost after an effect'))
@@ -101,7 +102,7 @@ test('failed source remains model-visible after generic recovery and final error
 test('final policy denial preserves earlier effects until a successful result is visible', async () => {
   const env = await environment()
   try {
-    const session = env.ctx.sessions.create('denial', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'denial')
     record(session, 'start')
     record(session, 'result', { result: { isError: false, content: [{ type: 'text', text: 'Effect completed before source EOF' }] } })
     session.append('tool/result', { turn: 1, step: 1, message: createToolResultMessage({ callId: identity.callId, isError: true, content: [{ type: 'text', text: 'Final Python call denied by policy' }] }),
@@ -115,7 +116,7 @@ test('final policy denial preserves earlier effects until a successful result is
 test('settlement projection exposes the authoritative complete assistant call', async () => {
   const env = await environment()
   try {
-    const session = env.ctx.sessions.create('assistant', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'assistant')
     assert.equal(env.recovery.lastAssistant(session), null)
     const message = createAssistantMessage({ source: { provider: 'fixture', model: 'controlled' },
       content: [{ type: 'tool-call', id: 'python-1', name: 'python', arguments: '{"code":"print(42)","description":"Print a value"}' }] })
@@ -128,7 +129,7 @@ test('session flush persists admission before restart without a result', async (
   const env = await environment()
   const directory = await mkdtemp(join(tmpdir(), 'dsh-stream-recovery-'))
   try {
-    const session = env.ctx.sessions.create('persisted', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'persisted')
     const path = join(directory, 'session.json')
     let persisted = false
     env.ctx.on('session/flush', async (current) => {
@@ -141,7 +142,7 @@ test('session flush persists admission before restart without a result', async (
     assert.equal(await env.ctx.sessions.flush(session), true)
     assert.equal(persisted, true)
     const saved = JSON.parse(await readFile(path, 'utf8'))
-    const restored = Session.create(saved.header.id, saved.events, saved.header)
+    const restored = await restoreSession(env.ctx, saved.header, saved.events)
     const second = await environment()
     try {
       assert.ok((second.recovery.context(restored)).includes('execution outcome unknown'))
@@ -154,7 +155,7 @@ test('session flush persists admission before restart without a result', async (
 test('recovery evidence survives fork and restore without changing the message surface', async () => {
   const env = await environment()
   try {
-    const session = env.ctx.sessions.create('native-notices', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'native-notices')
     const start = record(session, 'start')
     const admission = latestRecord(session)
     assert.deepEqual(session.deriveMessages(), [])
@@ -166,10 +167,10 @@ test('recovery evidence survives fork and restore without changing the message s
     assert.doesNotMatch(JSON.stringify(session.snapshotEvents()), /private canonical result/)
     assert.equal(session.eventAt(result).surfaceOp, undefined)
     assert.equal(session.surface.contentGeneration, 0)
-    const fork = env.ctx.sessions.fork(session, start, 'before-settlement')
+    const fork = await createSession(env.ctx, 'before-settlement', session, start)
     assert.match(env.recovery.context(fork), /execution outcome unknown/)
     assert.equal(latestRecord(fork).phase, 'start')
-    const restored = Session.create('restored-notices', session.snapshotEvents(), { ...session.header, id: 'restored-notices' })
+    const restored = await restoreSession(env.ctx, { ...session.header, id: 'restored-notices' }, session.snapshotEvents())
     assert.match(env.recovery.context(restored), /Accepted visible output/)
     assert.deepEqual(restored.deriveMessages(), [])
   } finally { await env.close() }
@@ -179,12 +180,12 @@ test('recovery metadata stays bounded while persisted notices retain the full ou
   const env = await environment()
   try {
     for (const offset of [3998, 3999, 4000]) for (const failure of [false, true]) {
-      const session = env.ctx.sessions.create(`unicode-${offset}-${failure}`, { meta: { cwd: process.cwd() } })
+      const session = await createSession(env.ctx, `unicode-${offset}-${failure}`)
       const text = 'x'.repeat(offset) + '😀tail', expected = 'x'.repeat(offset) + (offset === 3998 ? '😀' : '')
       record(session, 'start')
       record(session, 'result', failure ? { error: text } : { result: { content: [{ type: 'text', text }] } })
       const saved = JSON.parse(JSON.stringify({ header: session.header, events: session.snapshotEvents() }))
-      const restored = Session.create(saved.header.id, saved.events, saved.header)
+      const restored = await restoreSession(env.ctx, saved.header, saved.events)
       const notice = latestRecord(restored)
       assert.equal(notice.outcome.isWellFormed(), true, 'truncation must not create an unpaired surrogate')
       assert.equal(notice.outcome, expected)
@@ -207,11 +208,11 @@ test('restored recovery distinguishes empty output, failed output and an absent 
       [{ error: '' }, failed],
     ]
     for (const [index, [data, expected]] of cases.entries()) {
-      const session = env.ctx.sessions.create(`empty-output-${index}`, { meta: { cwd: process.cwd() } })
+      const session = await createSession(env.ctx, `empty-output-${index}`)
       record(session, 'start')
       record(session, 'result', data)
       const saved = JSON.parse(JSON.stringify({ header: session.header, events: session.snapshotEvents() }))
-      const restored = Session.create(saved.header.id, saved.events, saved.header)
+      const restored = await restoreSession(env.ctx, saved.header, saved.events)
       const notice = latestRecord(restored)
       assert.equal(notice.outcome, expected)
       assert.ok(notice.output.endsWith(expected))
@@ -232,12 +233,12 @@ test('authoritative Python arguments compare decoded values while rejecting ambi
 test('successful calls leave only the ordinary result and no recovery context after restore', async () => {
   const env = await environment()
   try {
-    const session = env.ctx.sessions.create('normal', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'normal')
     record(session, 'start')
     record(session, 'result', { result: { isError: false, content: [{ type: 'text', text: '42' }] } })
     const message = createToolResultMessage({ callId: identity.callId, isError: false, content: [{ type: 'text', text: '42' }] })
     session.append('tool/result', { turn: 1, step: 1, message }, { surfaceOp: 'append' })
-    const restored = Session.create('normal-restored', session.snapshotEvents(), { ...session.header, id: 'normal-restored' })
+    const restored = await restoreSession(env.ctx, { ...session.header, id: 'normal-restored' }, session.snapshotEvents())
     for (const current of [session, restored]) {
       assert.deepEqual(current.deriveMessages(), [message])
       assert.equal(env.recovery.context(current), '')
@@ -248,7 +249,7 @@ test('successful calls leave only the ordinary result and no recovery context af
 test('legacy user notices still prevent replay after upgrade', async () => {
   const env = await environment()
   try {
-    const session = env.ctx.sessions.create('legacy', { meta: { cwd: process.cwd() } })
+    const session = await createSession(env.ctx, 'legacy')
     session.append('user/message', createUserMessage({ source: { kind: 'python-stream', phase: 'start', ...identity }, content: [{ type: 'text', text: 'Legacy admission' }] }), { surfaceOp: 'append' })
     assert.match(env.recovery.context(session), /execution outcome unknown/)
     assert.match(guardReason(env.ctx.tools.checkGuards({ agent: { session }, callId: identity.callId })), /cannot be replayed/)

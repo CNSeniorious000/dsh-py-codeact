@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { defineTool, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
 import { createToolResultMessage, createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
-import { Session } from '@deepseek-ai/dsh-session'
+import { restoreSession } from './session-fixture.js'
 import { createHost } from './streaming-fixture.js'
 import { streamRecoveryEvent } from '../lib/streaming-recovery.js'
 
@@ -394,7 +394,7 @@ await scenario('cancel-while-awaiting-source', {
   assert.deepEqual(effects.map(({ value }) => value), ['before-cancel'])
   const notice = host.events.findLast(event => event.type === streamRecoveryEvent && event.data.phase === 'result')
   assert.ok(notice.data.outcome.length <= 4000, 'recovery metadata remains bounded')
-  const restored = Session.create('restored-interruption', JSON.parse(JSON.stringify(host.events)), { ...host.session.header, id: 'restored-interruption' })
+  const restored = await restoreSession(host.ctx, { ...host.session.header, id: 'restored-interruption' }, JSON.parse(JSON.stringify(host.events)))
   const saved = restored.snapshotEvents().findLast(event => event.type === streamRecoveryEvent).data
   assert.equal(saved.output, notice.data.output, 'restored history must retain the complete accepted output')
   const content = saved.output

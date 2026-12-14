@@ -21,7 +21,7 @@ async function environment(options) {
   new SessionStore(ctx)
   if (SessionData) new SessionData(ctx)
   new SessionProjectionRegistry(ctx)
-  new SystemPrompt(ctx, { includeHarnessIdentity: false })
+  await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
   new ToolsService(ctx)
   // 0.2.3-alpha.3 selects a root registry; an empty native root never executes this fixture's calls either.
   const { NativeToolRegistry } = await import('@deepseek-ai/dsh-tools/pipeline').catch(() => ({}))

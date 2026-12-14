@@ -135,6 +135,7 @@ try {
     identities[name] = { version: metadata.version, sha256: createHash('sha256').update(await readFile(entry)).digest('hex') }
   }
   await writeFile(join(directory, 'installed.json'), JSON.stringify(identities, null, 2))
+  const hoverInspect = (await readFile(join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-tool/package.json')), 'lib/client.js'), 'utf8')).includes('data-inspect-scope')
   await cp(new URL('./web-fixture.js', import.meta.url), join(directory, 'fixture.js'))
   const { chromium } = require('playwright')
   await run(process.execPath, [join(dirname(require.resolve('playwright/package.json')), 'cli.js'), 'install', 'chromium'])
@@ -235,8 +236,26 @@ try {
       await page.getByRole('tab', { name: 'Chat', exact: true }).click()
       await expand(page, true)
       if (!stopped) {
+        // CodeAct owns the top-level row. Opening its source must not gate the child tools.
+        assert.equal(await card.evaluate(el => el.closest('[data-program-call]') === null), true)
+        const child = page.locator(`[data-chat-call-id="${firstDispatch.callId}"]`)
+        await child.waitFor()
+        const separator = card.locator('[class$="_sep"]')
+        assert.ok(await separator.evaluate(el => el.getBoundingClientRect().width > 0 && parseFloat(getComputedStyle(el).marginLeft) > 0))
         await card.getByText('CodeAct', { exact: true }).click()
-        await card.getByText(/CODEACT_WEB_COUNTER 1/).waitFor()
+        const output = card.getByText(/CODEACT_WEB_COUNTER 1/)
+        await output.waitFor()
+        assert.equal(await output.evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap')
+        if (hoverInspect) {
+          const inspectButton = card.getByRole('button', { name: 'Inspect', exact: true })
+          await page.mouse.move(0, 0)
+          await page.waitForFunction(el => getComputedStyle(el).opacity === '0', await inspectButton.elementHandle())
+          await card.hover()
+          await page.waitForFunction(el => getComputedStyle(el).opacity === '1', await inspectButton.elementHandle())
+        }
+        await card.getByText('CodeAct', { exact: true }).click()
+        await output.waitFor({ state: 'hidden' })
+        await child.waitFor()
       }
       inspected ??= await until(inspectedCall, Boolean, 'native bash did not settle')
       if (!selectedKey) selectedKey = await inspect(page, inspected.subCallId)

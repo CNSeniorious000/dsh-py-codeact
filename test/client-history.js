@@ -85,15 +85,19 @@ test('only the private program header sees the alias, even with a real PTC child
   assert.equal(render(call).node.data.root, call)
   mounted = true
   for (const root of [{ ...call, phase: 'preparing' }, { ...call, phase: 'start' }, { kind: 'tool', call }]) {
-    const props = render(Object.freeze({ ...root, subCalls: [child] })), program = props.node.data.root
+    const original = Object.freeze({ ...root, subCalls: Object.freeze([child]) })
+    const props = render(original), program = props.node.data.root
     assert.equal((program.call ?? program).name, 'run_code')
     assert.doesNotMatch((program.call ?? program).argsRaw, /private_source/)
+    assert.equal(program.subCalls, original.subCalls)
     const options = { entryKey: 'run_code' }
     const source = props.renderSlot(key, { block: program, toolName: 'run_code' }, options)
     assert.equal(source.options.entryKey, 'python')
     assert.equal(source.owner.toolName, 'python')
-    assert.equal((source.owner.block.call ?? source.owner.block).argsRaw, call.argsRaw)
-    assert.equal(props.renderSlot(key, { block: child }, options).options, options)
+    assert.equal(source.owner.block, original)
+    const nested = props.renderSlot(key, { block: program.subCalls[0], toolName: program.subCalls[0].name }, options)
+    assert.equal(nested.owner.block, child)
+    assert.equal(nested.options.entryKey, 'run_code')
   }
   for (const root of [child, { name: 'execute_python' }, { kind: 'tool', call, error: { code: 'AUTO_REVIEW_DENIED' } }]) assert.equal(render(root).node.data.root, root)
   h.close()

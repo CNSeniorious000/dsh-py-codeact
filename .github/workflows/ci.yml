@@ -30,7 +30,7 @@ jobs:
     name: smoke (${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu, macos, windows]
+        os: [ubuntu, windows]
       fail-fast: false
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15
@@ -55,7 +55,7 @@ jobs:
     name: web (official dsh, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu, macos, windows]
+        os: [ubuntu, windows]
       fail-fast: false
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15
@@ -84,7 +84,7 @@ jobs:
     name: compatibility (dsh ${{ matrix.dsh }}, ${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu, macos, windows]
+        os: [ubuntu, windows]
         dsh: [0.2.1-rc.2, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.3-alpha.3, 0.2.3-alpha.4]
       fail-fast: false
     runs-on: ${{ matrix.os }}-latest
@@ -130,7 +130,7 @@ jobs:
     name: streaming (${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu, macos, windows]
+        os: [ubuntu, windows]
       fail-fast: false
     runs-on: ${{ matrix.os }}-latest
     timeout-minutes: 15

@@ -64,6 +64,22 @@ Parameters:
 
 The block renders the same picture: one parameter per line, its description as a trailing comment, the tool's own as a docstring — so what a model reads in the prompt and what it gets from `?` are the same text, from the same source. Annotations are rendered host-side by dsh's own exported renderers, so there is no second JSON-Schema mapper to drift.
 
+Local references such as `#/$defs/Filters` and `#/definitions/Filters` render like inline schemas. The renderer stops at recursive edges, leaves external references unresolved and expands up to 64 references per input or output schema. Numeric bounds and limits on string length, array length and property count appear beside the field they constrain. The tool provider handles validation.
+
+```python
+class SearchArgsFilters(TypedDict):
+    score: float | None  # 0 < score <= 1 if not None
+    tags: list[str]  # 1 <= len(tags) <= 4
+
+async def search(
+    *,
+    filters: SearchArgsFilters,
+    limit: int = ...,  # Number of results (1 <= limit <= 100)
+    query: str,  # 2 <= len(query) <= 40
+) -> int:
+    ...
+```
+
 The **return** type comes from the tool's own `output` schema, by way of `ctx.tools.sdkSchemas(scope)` — the projection that carries it. It is the one annotation the model cannot recover by reading harder: a wrong argument fails loudly at the call, while an unknown return shape is only discoverable by calling once and printing the result, which costs a whole turn per tool. A tool that declares no output schema still renders `Any`; claiming a type nobody declared would be worse than admitting ignorance.
 
 Every object in that schema is declared as a named `TypedDict` above the signatures, and an output that is a choice of shapes becomes a union of named branches. For a bridged MCP tool the schema described here is the payload, not the transport wrapper — see below; `dict[str, Any]` would say a dict arrives without saying which keys, which is the one thing a return annotation exists to say.
@@ -85,7 +101,7 @@ class BashOutput2(TypedDict):
 async def bash(*, command: str, run_in_background: bool = ...) -> BashOutput1 | BashOutput2: ...
 ```
 
-`jsonSchemaToPy` cannot do this and says so — it is context-free, and naming a `TypedDict` needs the render context `renderToolsSdkPy` supplies. With nowhere to hang a declaration it degrades every object to `dict[str, Any]`, which on a stock catalogue is the return type of every tool but one. `renderType`, the context-carrying core, is not exported, so the context is borrowed instead: `renderToolsSdkPy` is called with the parameters stripped — the one input it renders without allocating a class, which makes every class it emits an output class — and the block it returns is read back for the declarations and each tool's return text. The `Literal`s, the nested classes, the collision suffixes and the Unicode identifier rules are then dsh's own rather than a second mapper drifting alongside them. The binding set is resent with every cell, because restrictions and mid-conversation tool changes can move a tool in or out between calls.
+`renderToolsSdkPy` names the input and output classes together. The bridge reads the parameter types from each tool's argument wrapper, drops that wrapper and keeps the nested declarations. This lets dsh handle `Literal` values, class name collisions and Unicode identifiers. The binding set is resent with every cell because restrictions and mid-conversation tool changes can move a tool in or out between calls.
 
 ### The MCP wrapper does not reach the cell
 

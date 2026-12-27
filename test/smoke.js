@@ -600,8 +600,7 @@ console.log('prompt:')
   // dsh validates a schema whole-tree and rejects totally, so ONE keyword outside its subset costs the
   // whole annotation — and `minLength`/`format`/`minimum`/`anyOf` are exactly what Pydantic and FastMCP
   // emit. On the live catalogue that was five parameters, including a REQUIRED search query, arriving as
-  // `Any`: worse than no annotation, because it looks like one. The keywords carry nothing a Python
-  // annotation could say, so dropping them loses nothing; `anyOf` is the one that does, and is a union.
+  // `Any`. Keep bounds in comments and render `anyOf` as a union.
   try {
     const constrained = renderToolsSection([{ name: 'search', parameters: { properties: {
       query: { type: 'string', minLength: 1 },
@@ -615,6 +614,9 @@ console.log('prompt:')
     }
     // The positive spellings are prefixes, so this is what actually rules out a degraded render.
     assert.doesNotMatch(constrained, /: Any\b/, 'and nothing in the signature fell back')
+    assert.ok(constrained.includes('query: str,  # len(query) >= 1'))
+    assert.ok(constrained.includes('budget: float = ...,  # 1 <= budget <= 9'))
+    assert.ok(constrained.includes('window: float | None = ...,  # window <= 100 if not None'))
     console.log('  ok   a constraint keyword costs a parameter nothing, and `anyOf` is a union')
   } catch (error) {
     failures += 1
@@ -921,6 +923,41 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.match(declarations, /children: list\[Any\]/)
     assert.equal(spec.returns, 'int')
     assert.deepEqual(schemas, original)
+  })
+
+  await checkDoc('show bounds on the field they constrain and keep IPython help in sync', async () => {
+    const schemas = [{ name: 'search', parameters: {
+      $defs: { Filters: { type: 'object', properties: {
+        score: { anyOf: [{ type: 'number', exclusiveMinimum: 0, maximum: 1 }, { type: 'null' }] },
+        tags: { type: 'array', items: { type: 'string', maxLength: 20 }, minItems: 1, maxItems: 4 },
+      }, required: ['score'] } },
+      properties: {
+        filters: { $ref: '#/$defs/Filters' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Number of results' },
+        mixed: { oneOf: [{ type: 'number', maximum: 10 }, { type: 'string' }] },
+      }, required: ['filters'],
+    } }]
+    const block = renderToolsSection(schemas)
+    assert.ok(block.includes('filters: SearchArgsFilters,'))
+    assert.ok(block.includes('score: float | None  # 0 < score <= 1 if not None'))
+    assert.ok(block.includes('tags: NotRequired[list[str]]  # 1 <= len(tags) <= 4'))
+    assert.ok(block.includes('limit: int = ...,  # Number of results (1 <= limit <= 100)'))
+    assert.match(block, /mixed: float \| str = \.\.\.,\n/)
+    const { specs } = toolSpecs(schemas)
+    const result = await docs.exec('from __dsh__.tools import search\nprint(search.__doc__)', undefined, [...documented, ...specs])
+    assert.match(result.stdout, /limit: Number of results \(1 <= limit <= 100\)/)
+    schemas[0].parameters.properties.limit.maximum = 50
+    assert.notEqual(specsKey(toolSpecs(schemas).specs), specsKey(specs))
+  })
+  await checkDoc('bounds use Python aliases and ignore malformed or weaker constraints', async () => {
+    const block = renderToolsSection([{ name: 'mcp__demo__read', parameters: { properties: {
+      'page-size': { type: 'integer', minimum: 1, exclusiveMinimum: 0, exclusiveMaximum: 50 },
+      from: { type: 'integer', minimum: 0, exclusiveMinimum: false },
+      headers: { type: 'object', minProperties: -1, maxProperties: 5 },
+    } } }])
+    assert.ok(block.includes('1 <= page_size < 50'))
+    assert.ok(block.includes('from_ >= 0'))
+    assert.ok(block.includes('# len(headers) <= 5'))
   })
 
   await checkDoc('each description lands under the parameter it belongs to', async () => {

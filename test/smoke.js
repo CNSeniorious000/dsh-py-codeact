@@ -945,6 +945,22 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.deepEqual(many.specs[0].params.slice(-2).map((p) => p.type), ['int', 'Any'])
   })
 
+  await checkDoc('Pydantic v1 reference wrappers keep the field description and nested bounds', async () => {
+    const ref = { $ref: '#/definitions/Filters' }
+    const parameters = { type: 'object', definitions: { Filters: { type: 'object', properties: {
+      score: { type: 'number', description: 'Minimum score', exclusiveMinimum: 0, maximum: 1 },
+    }, required: ['score'] } }, properties: {
+      filters: { title: 'Filters', description: 'Search filter', allOf: [ref] },
+      other: { title: 'Other filter', allOf: [ref] },
+      composed: { allOf: [ref, { required: ['extra'] }] },
+    }, required: ['filters', 'other'] }
+    const block = renderToolsSection([{ name: 'search', parameters }])
+    assert.ok(block.includes('filters: SearchArgsFilters,  # Search filter'))
+    assert.ok(block.includes('other: SearchArgsOther,'))
+    assert.ok(block.includes('score: float  # Minimum score (0 < score <= 1)'))
+    assert.ok(block.includes('composed: Any = ...,'))
+  })
+
   await checkDoc('show bounds on the field they constrain and keep IPython help in sync', async () => {
     const schemas = [{ name: 'search', parameters: {
       $defs: { Score: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, Filters: { type: 'object', properties: {

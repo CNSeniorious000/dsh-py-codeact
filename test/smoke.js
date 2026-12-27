@@ -982,10 +982,25 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.ok(block.includes('from_ >= 0'))
     assert.ok(block.includes('# len(headers) <= 5'))
   })
+  await checkDoc('bounds follow nested array items and the actual overflow parameter', async () => {
+    const schemas = [{ name: 'grid', parameters: { properties: {
+      rows: { type: 'array', items: { type: 'array', minItems: 1, items: { type: ['string', 'null'], maxLength: 8 } } },
+      kwargs: { type: 'boolean' }, 'row count': { type: 'integer', minimum: 1 },
+    } } }]
+    const block = renderToolsSection(schemas)
+    const { specs } = toolSpecs(schemas)
+    const result = await docs.exec('from __dsh__.tools import grid\nprint(grid.__doc__)', undefined, [...documented, ...specs])
+    assert.ok(block.includes('**_kwargs: Any  # spell as dict keys: "row count": int = ... (_kwargs["row count"] >= 1)'))
+    for (const text of [block, result.stdout]) {
+      assert.ok(text.includes('_kwargs["row count"] >= 1'))
+      assert.ok(text.includes('all(len(item) >= 1 and all(item2 is None or len(item2) <= 8 for item2 in item) for item in rows)'))
+    }
+  })
   await checkDoc('keep literal choices and intersect nullable and referenced bounds', async () => {
     const parameters = { $defs: {
       Empty: { type: 'null' }, Rate: { type: 'number', minimum: 0, maximum: 1 }, Alias: { $ref: '#/$defs/Rate' },
       Score: { anyOf: [{ $ref: '#/$defs/Alias' }, { type: 'null' }] },
+      Positive: { type: 'number', minimum: 0, exclusiveMinimum: true },
     }, properties: {
       color: { type: ['string', 'null'], enum: ['blue', null] },
       fixed: { type: ['string', 'null'], const: 'red' },
@@ -993,6 +1008,8 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
       rate: { $ref: '#/$defs/Rate', exclusiveMinimum: 0, exclusiveMaximum: 1 },
       score: { $ref: '#/$defs/Score', maximum: 0.7 },
       old: { type: 'integer', minimum: 0, exclusiveMinimum: true, maximum: 5, exclusiveMaximum: true },
+      legacy: { $ref: '#/$defs/Rate', exclusiveMinimum: true, exclusiveMaximum: true },
+      tighter: { $ref: '#/$defs/Positive', minimum: 1 },
       text: { oneOf: [{ $ref: '#/$defs/Empty' }, { type: 'string', maxLength: 40 }], minLength: 2, maxLength: 60 },
     } }
     const block = renderToolsSection([{ name: 'lookup', parameters }])
@@ -1002,6 +1019,8 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.ok(block.includes('# 0 < rate < 1'))
     assert.ok(block.includes('# 0 <= score <= 0.7 if not None'))
     assert.ok(block.includes('# 0 < old < 5'))
+    assert.ok(block.includes('# 0 < legacy < 1'))
+    assert.ok(block.includes('# tighter >= 1'))
     assert.ok(block.includes('# 2 <= len(text) <= 40 if not None'))
   })
 

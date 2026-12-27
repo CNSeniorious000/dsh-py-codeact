@@ -70,6 +70,7 @@ Local references such as `#/$defs/Filters` and `#/definitions/Filters` render li
 class SearchArgsFilters(TypedDict):
     score: float | None  # 0 < score <= 1 if not None
     tags: list[str]  # 1 <= len(tags) <= 4
+    # Additional keys beyond those declared are allowed.
 
 async def search(
     *,
@@ -79,6 +80,8 @@ async def search(
 ) -> int:
     ...
 ```
+
+In this example `query` and both filter keys are required. A caller can pass `None` for `score` and omit `limit`.
 
 The **return** type comes from the tool's own `output` schema, by way of `ctx.tools.sdkSchemas(scope)` — the projection that carries it. It is the one annotation the model cannot recover by reading harder: a wrong argument fails loudly at the call, while an unknown return shape is only discoverable by calling once and printing the result, which costs a whole turn per tool. A tool that declares no output schema still renders `Any`; claiming a type nobody declared would be worse than admitting ignorance.
 

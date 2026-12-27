@@ -600,8 +600,7 @@ console.log('prompt:')
   // dsh validates a schema whole-tree and rejects totally, so ONE keyword outside its subset costs the
   // whole annotation — and `minLength`/`format`/`minimum`/`anyOf` are exactly what Pydantic and FastMCP
   // emit. On the live catalogue that was five parameters, including a REQUIRED search query, arriving as
-  // `Any`: worse than no annotation, because it looks like one. The keywords carry nothing a Python
-  // annotation could say, so dropping them loses nothing; `anyOf` is the one that does, and is a union.
+  // `Any`. Keep bounds in comments and render `anyOf` as a union.
   try {
     const constrained = renderToolsSection([{ name: 'search', parameters: { properties: {
       query: { type: 'string', minLength: 1 },
@@ -615,6 +614,9 @@ console.log('prompt:')
     }
     // The positive spellings are prefixes, so this is what actually rules out a degraded render.
     assert.doesNotMatch(constrained, /: Any\b/, 'and nothing in the signature fell back')
+    assert.ok(constrained.includes('query: str,  # len(query) >= 1'))
+    assert.ok(constrained.includes('budget: float = ...,  # 1 <= budget <= 9'))
+    assert.ok(constrained.includes('window: float | None = ...,  # window <= 100 if not None'))
     console.log('  ok   a constraint keyword costs a parameter nothing, and `anyOf` is a union')
   } catch (error) {
     failures += 1
@@ -738,6 +740,18 @@ console.log('prompt:')
     // No declared payload means the client has only the text blocks to hand over, so `str` is the
     // whole truth. Not every server declares an output schema; this is the common case in the wild.
     assert.match(rendered, /async def ping\(\) -> str/, 'an envelope with no payload resolves to its text')
+    const reference = { $ref: '#/definitions/Result' }
+    const wrapped = { ...envelope(reference), definitions: { Result: payload } }
+    const local = { ...envelope({ ...reference, definitions: { Result: { type: 'integer' } } }), definitions: wrapped.definitions }
+    assert.equal(toolSpecs([{ name: 'outer', output: wrapped }]).specs[0].returns, 'OuterOutput')
+    assert.equal(toolSpecs([{ name: 'inner', output: local }]).specs[0].returns, 'int')
+    const referenced = { $ref: '#/definitions/Envelope', definitions: { Envelope: envelope(reference), Result: payload } }
+    const { specs, envelopes } = toolSpecs([{ name: 'wrapped', output: referenced }, { name: 'plain', output: { type: 'object' } }])
+    const structuredContent = { merchants: ['example'], total: 1 }
+    const value = { content: [], structuredContent }
+    assert.deepEqual(toolCallReply({ value }, envelopes.has('wrapped')), { ok: true, value: structuredContent })
+    assert.deepEqual(toolCallReply({ value }, envelopes.has('plain')), { ok: true, value })
+    assert.equal(specs.find((spec) => spec.name === 'wrapped').returns, 'WrappedOutput')
     console.log('  ok   an MCP envelope is unwrapped, in the annotation and at run time')
   } catch (error) {
     failures += 1
@@ -905,6 +919,129 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     try { await verify(); console.log(`  ok   ${label}`) }
     catch (error) { failures += 1; console.log(`  FAIL ${label}\n       ${error.message}`) }
   }
+
+  await checkDoc('local definitions render in their own schema and recursive edges stop at Any', async () => {
+    const ref = { $ref: '#/$defs/A~1B~0C' }
+    const schemas = [{ name: 'walk', parameters: {
+      $defs: { 'A/B~C': { type: 'object', description: 'Shared', properties: {
+        label: { type: 'string' }, children: { type: 'array', items: ref },
+      }, required: ['label', 'children'] } },
+      properties: { root: { ...ref, description: 'Start here' }, other: ref, missing: { $ref: '#/$defs/missing' } },
+    }, output: { ...ref, $defs: { 'A/B~C': { type: 'integer' } } } }]
+    const original = structuredClone(schemas)
+    const { specs: [spec], declarations } = toolSpecs(schemas)
+    assert.deepEqual(spec.params.map(({ type, doc }) => [type, doc]), [['WalkArgsRoot', 'Start here'], ['WalkArgsOther', 'Shared'], ['Any', undefined]])
+    assert.match(declarations, /label: str/)
+    assert.match(declarations, /children: list\[Any\]/)
+    assert.equal(spec.returns, 'int')
+    assert.deepEqual(schemas, original)
+    const parameters = { $defs: { 'A/B': { properties: { count: { type: 'integer' } } } }, properties: {
+      count: { $ref: '#/$defs/A%2FB/properties/count' }, external: { $ref: 'other.json#/$defs/Count' },
+      composed: { $ref: '#/$defs/A~1B/properties/count', allOf: [{ const: 1 }] },
+    } }
+    assert.deepEqual(toolSpecs([{ name: 'nested', parameters }]).specs[0].params.map((p) => p.type), ['int', 'Any', 'Any'])
+    const aliases = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i, ref]))
+    const many = toolSpecs([{ name: 'many', parameters: { $defs: { 'A/B~C': { type: 'integer' } }, properties: aliases } }])
+    assert.deepEqual(many.specs[0].params.slice(-2).map((p) => p.type), ['int', 'Any'])
+  })
+
+  await checkDoc('Pydantic v1 reference wrappers keep the field description and nested bounds', async () => {
+    const ref = { $ref: '#/definitions/Filters' }
+    const parameters = { type: 'object', definitions: { Filters: { type: 'object', properties: {
+      score: { type: 'number', description: 'Minimum score', exclusiveMinimum: 0, maximum: 1 },
+    }, required: ['score'] } }, properties: {
+      filters: { title: 'Filters', description: 'Search filter', allOf: [ref] },
+      other: { title: 'Other filter', allOf: [ref] },
+      composed: { allOf: [ref, { required: ['extra'] }] },
+    }, required: ['filters', 'other'] }
+    const block = renderToolsSection([{ name: 'search', parameters }])
+    assert.ok(block.includes('filters: SearchArgsFilters,  # Search filter'))
+    assert.ok(block.includes('other: SearchArgsOther,'))
+    assert.ok(block.includes('score: float  # Minimum score (0 < score <= 1)'))
+    assert.ok(block.includes('composed: Any = ...,'))
+  })
+
+  await checkDoc('show bounds on the field they constrain and keep IPython help in sync', async () => {
+    const schemas = [{ name: 'search', parameters: {
+      $defs: { Score: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, Filters: { type: 'object', properties: {
+        score: { anyOf: [{ $ref: '#/$defs/Score', maximum: 2 }, { type: 'null' }] },
+        tags: { type: 'array', items: { type: 'string', maxLength: 20 }, minItems: 1, maxItems: 4 },
+      }, required: ['score'] } },
+      properties: {
+        filters: { $ref: '#/$defs/Filters' },
+        query: { type: ['null', 'string'], minLength: 2, maxLength: 40 },
+        cursor: { type: ['string', 'null'] },
+        threshold: { $ref: '#/$defs/Score', maximum: 0.5 },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Number of results' },
+        mixed: { oneOf: [{ type: 'number', maximum: 10 }, { type: 'string' }] },
+      }, required: ['filters'],
+    } }]
+    const block = renderToolsSection(schemas)
+    assert.ok(block.includes('filters: SearchArgsFilters,'))
+    assert.ok(block.includes('query: str | None = ...,  # 2 <= len(query) <= 40 if not None'))
+    assert.ok(block.includes('cursor: str | None = ...,'))
+    assert.ok(block.includes('threshold: float = ...,  # 0 < threshold <= 0.5'))
+    assert.ok(block.includes('score: float | None  # 0 < score <= 1 if not None'))
+    assert.ok(block.includes('tags: NotRequired[list[str]]  # 1 <= len(tags) <= 4, all(len(item) <= 20 for item in tags)'))
+    assert.ok(block.includes('limit: int = ...,  # Number of results (1 <= limit <= 100)'))
+    assert.match(block, /mixed: float \| str = \.\.\.,\n/)
+    const { specs } = toolSpecs(schemas)
+    const result = await docs.exec('from __dsh__.tools import search\nprint(search.__doc__)', undefined, [...documented, ...specs])
+    assert.match(result.stdout, /limit: Number of results \(1 <= limit <= 100\)/)
+    schemas[0].parameters.properties.limit.maximum = 50
+    assert.notEqual(specsKey(toolSpecs(schemas).specs), specsKey(specs))
+  })
+  await checkDoc('bounds use Python aliases and ignore malformed or weaker constraints', async () => {
+    const block = renderToolsSection([{ name: 'mcp__demo__read', parameters: { properties: {
+      'page-size': { type: 'integer', minimum: 1, exclusiveMinimum: 0, exclusiveMaximum: 50 },
+      from: { type: 'integer', minimum: 0, exclusiveMinimum: false },
+      headers: { type: 'object', minProperties: -1, maxProperties: 5 },
+    } } }])
+    assert.ok(block.includes('1 <= page_size < 50'))
+    assert.ok(block.includes('from_ >= 0'))
+    assert.ok(block.includes('# len(headers) <= 5'))
+  })
+  await checkDoc('bounds follow nested array items and the actual overflow parameter', async () => {
+    const schemas = [{ name: 'grid', parameters: { properties: {
+      rows: { type: 'array', items: { type: 'array', minItems: 1, items: { type: ['string', 'null'], maxLength: 8 } } },
+      kwargs: { type: 'boolean' }, 'row count': { type: 'integer', minimum: 1 },
+    } } }]
+    const block = renderToolsSection(schemas)
+    const { specs } = toolSpecs(schemas)
+    const result = await docs.exec('from __dsh__.tools import grid\nprint(grid.__doc__)', undefined, [...documented, ...specs])
+    assert.ok(block.includes('**_kwargs: Any  # spell as dict keys: "row count": int = ... (_kwargs["row count"] >= 1)'))
+    for (const text of [block, result.stdout]) {
+      assert.ok(text.includes('_kwargs["row count"] >= 1'))
+      assert.ok(text.includes('all(len(item) >= 1 and all(item2 is None or len(item2) <= 8 for item2 in item) for item in rows)'))
+    }
+  })
+  await checkDoc('keep literal choices and intersect nullable and referenced bounds', async () => {
+    const parameters = { $defs: {
+      Empty: { type: 'null' }, Rate: { type: 'number', minimum: 0, maximum: 1 }, Alias: { $ref: '#/$defs/Rate' },
+      Score: { anyOf: [{ $ref: '#/$defs/Alias' }, { type: 'null' }] },
+      Positive: { type: 'number', minimum: 0, exclusiveMinimum: true },
+    }, properties: {
+      color: { type: ['string', 'null'], enum: ['blue', null] },
+      fixed: { type: ['string', 'null'], const: 'red' },
+      key: { type: ['string', 'integer', 'null'] },
+      rate: { $ref: '#/$defs/Rate', exclusiveMinimum: 0, exclusiveMaximum: 1 },
+      score: { $ref: '#/$defs/Score', maximum: 0.7 },
+      old: { type: 'integer', minimum: 0, exclusiveMinimum: true, maximum: 5, exclusiveMaximum: true },
+      legacy: { $ref: '#/$defs/Rate', exclusiveMinimum: true, exclusiveMaximum: true },
+      tighter: { $ref: '#/$defs/Positive', minimum: 1 },
+      text: { oneOf: [{ $ref: '#/$defs/Empty' }, { type: 'string', maxLength: 40 }], minLength: 2, maxLength: 60 },
+    } }
+    const block = renderToolsSection([{ name: 'lookup', parameters }])
+    assert.ok(block.includes('color: Literal["blue"] | None = ...,'))
+    assert.ok(block.includes('fixed: Literal["red"] = ...,'))
+    assert.ok(block.includes('key: str | int | None = ...,'))
+    assert.ok(block.includes('# 0 < rate < 1'))
+    assert.ok(block.includes('# 0 <= score <= 0.7 if not None'))
+    assert.ok(block.includes('# 0 < old < 5'))
+    assert.ok(block.includes('# 0 < legacy < 1'))
+    assert.ok(block.includes('# tighter >= 1'))
+    assert.ok(block.includes('# 2 <= len(text) <= 40 if not None'))
+  })
 
   await checkDoc('each description lands under the parameter it belongs to', async () => {
     const text = await doc('read')

@@ -745,6 +745,10 @@ console.log('prompt:')
     const local = { ...envelope({ ...reference, definitions: { Result: { type: 'integer' } } }), definitions: wrapped.definitions }
     assert.equal(toolSpecs([{ name: 'outer', output: wrapped }]).specs[0].returns, 'OuterOutput')
     assert.equal(toolSpecs([{ name: 'inner', output: local }]).specs[0].returns, 'int')
+    const referenced = { $ref: '#/definitions/Envelope', definitions: { Envelope: envelope(reference), Result: payload } }
+    const { specs, envelopes } = toolSpecs([{ name: 'wrapped', output: referenced }])
+    assert.ok(envelopes.has('wrapped'), 'a referenced envelope is unwrapped at runtime too')
+    assert.equal(specs[0].returns, 'WrappedOutput')
     console.log('  ok   an MCP envelope is unwrapped, in the annotation and at run time')
   } catch (error) {
     failures += 1
@@ -928,6 +932,13 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.match(declarations, /children: list\[Any\]/)
     assert.equal(spec.returns, 'int')
     assert.deepEqual(schemas, original)
+    const parameters = { $defs: { 'A/B': { properties: { count: { type: 'integer' } } } }, properties: {
+      count: { $ref: '#/$defs/A%2FB/properties/count' }, external: { $ref: 'other.json#/$defs/Count' },
+    } }
+    assert.deepEqual(toolSpecs([{ name: 'nested', parameters }]).specs[0].params.map((p) => p.type), ['int', 'Any'])
+    const aliases = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i, ref]))
+    const many = toolSpecs([{ name: 'many', parameters: { $defs: { 'A/B~C': { type: 'integer' } }, properties: aliases } }])
+    assert.deepEqual(many.specs[0].params.slice(-2).map((p) => p.type), ['int', 'Any'])
   })
 
   await checkDoc('show bounds on the field they constrain and keep IPython help in sync', async () => {
@@ -951,7 +962,7 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.ok(block.includes('cursor: str | None = ...,'))
     assert.ok(block.includes('threshold: float = ...,  # 0 < threshold <= 0.5'))
     assert.ok(block.includes('score: float | None  # 0 < score <= 1 if not None'))
-    assert.ok(block.includes('tags: NotRequired[list[str]]  # 1 <= len(tags) <= 4'))
+    assert.ok(block.includes('tags: NotRequired[list[str]]  # 1 <= len(tags) <= 4, all(len(item) <= 20 for item in tags)'))
     assert.ok(block.includes('limit: int = ...,  # Number of results (1 <= limit <= 100)'))
     assert.match(block, /mixed: float \| str = \.\.\.,\n/)
     const { specs } = toolSpecs(schemas)
@@ -969,6 +980,28 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.ok(block.includes('1 <= page_size < 50'))
     assert.ok(block.includes('from_ >= 0'))
     assert.ok(block.includes('# len(headers) <= 5'))
+  })
+  await checkDoc('keep literal choices and intersect nullable and referenced bounds', async () => {
+    const parameters = { $defs: {
+      Empty: { type: 'null' }, Rate: { type: 'number', minimum: 0, maximum: 1 }, Alias: { $ref: '#/$defs/Rate' },
+      Score: { anyOf: [{ $ref: '#/$defs/Alias' }, { type: 'null' }] },
+    }, properties: {
+      color: { type: ['string', 'null'], enum: ['blue', null] },
+      fixed: { type: ['string', 'null'], const: 'red' },
+      key: { type: ['string', 'integer', 'null'] },
+      rate: { $ref: '#/$defs/Rate', exclusiveMinimum: 0, exclusiveMaximum: 1 },
+      score: { $ref: '#/$defs/Score', maximum: 0.7 },
+      old: { type: 'integer', minimum: 0, exclusiveMinimum: true, maximum: 5, exclusiveMaximum: true },
+      text: { oneOf: [{ $ref: '#/$defs/Empty' }, { type: 'string', maxLength: 40 }], minLength: 2, maxLength: 60 },
+    } }
+    const block = renderToolsSection([{ name: 'lookup', parameters }])
+    assert.ok(block.includes('color: Literal["blue"] | None = ...,'))
+    assert.ok(block.includes('fixed: Literal["red"] = ...,'))
+    assert.ok(block.includes('key: str | int | None = ...,'))
+    assert.ok(block.includes('# 0 < rate < 1'))
+    assert.ok(block.includes('# 0 <= score <= 0.7 if not None'))
+    assert.ok(block.includes('# 0 < old < 5'))
+    assert.ok(block.includes('# 2 <= len(text) <= 40 if not None'))
   })
 
   await checkDoc('each description lands under the parameter it belongs to', async () => {

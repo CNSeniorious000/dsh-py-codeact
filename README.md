@@ -64,7 +64,7 @@ Parameters:
 
 The block renders the same picture: one parameter per line, its description as a trailing comment, the tool's own as a docstring — so what a model reads in the prompt and what it gets from `?` are the same text, from the same source. Annotations are rendered host-side by dsh's own exported renderers, so there is no second JSON-Schema mapper to drift.
 
-Local references such as `#/$defs/Filters` and `#/definitions/Filters` render like inline schemas. The renderer stops at recursive edges, leaves external references unresolved and expands up to 64 references per input or output schema. Numeric bounds and limits on string length, array length and property count appear beside the field they constrain. The tool provider handles validation.
+Local references such as `#/$defs/Filters` and `#/definitions/Filters` render like inline schemas. The renderer stops at recursive edges, leaves external references unresolved and expands up to 64 references per input or output schema. Numeric bounds and limits on string length, array length and property count appear beside the field they constrain. A limit on each array element appears separately, for example `all(len(item) <= 20 for item in tags)`. The tool provider handles validation.
 
 ```python
 class SearchArgsFilters(TypedDict):

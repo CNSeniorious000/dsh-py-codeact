@@ -906,6 +906,23 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     catch (error) { failures += 1; console.log(`  FAIL ${label}\n       ${error.message}`) }
   }
 
+  await checkDoc('local definitions render in their own schema and recursive edges stop at Any', async () => {
+    const ref = { $ref: '#/$defs/A~1B~0C' }
+    const schemas = [{ name: 'walk', parameters: {
+      $defs: { 'A/B~C': { type: 'object', description: 'Shared', properties: {
+        label: { type: 'string' }, children: { type: 'array', items: ref },
+      }, required: ['label', 'children'] } },
+      properties: { root: { ...ref, description: 'Start here' }, other: ref, missing: { $ref: '#/$defs/missing' } },
+    }, output: { ...ref, $defs: { 'A/B~C': { type: 'integer' } } } }]
+    const original = structuredClone(schemas)
+    const { specs: [spec], declarations } = toolSpecs(schemas)
+    assert.deepEqual(spec.params.map(({ type, doc }) => [type, doc]), [['WalkArgsRoot', 'Start here'], ['WalkArgsOther', 'Shared'], ['Any', undefined]])
+    assert.match(declarations, /label: str/)
+    assert.match(declarations, /children: list\[Any\]/)
+    assert.equal(spec.returns, 'int')
+    assert.deepEqual(schemas, original)
+  })
+
   await checkDoc('each description lands under the parameter it belongs to', async () => {
     const text = await doc('read')
     assert.match(text, /^Read a file\.$/m, 'the tool docstring stays first and intact')

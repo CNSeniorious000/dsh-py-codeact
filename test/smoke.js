@@ -934,8 +934,9 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
     assert.deepEqual(schemas, original)
     const parameters = { $defs: { 'A/B': { properties: { count: { type: 'integer' } } } }, properties: {
       count: { $ref: '#/$defs/A%2FB/properties/count' }, external: { $ref: 'other.json#/$defs/Count' },
+      composed: { $ref: '#/$defs/A~1B/properties/count', allOf: [{ const: 1 }] },
     } }
-    assert.deepEqual(toolSpecs([{ name: 'nested', parameters }]).specs[0].params.map((p) => p.type), ['int', 'Any'])
+    assert.deepEqual(toolSpecs([{ name: 'nested', parameters }]).specs[0].params.map((p) => p.type), ['int', 'Any', 'Any'])
     const aliases = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [i, ref]))
     const many = toolSpecs([{ name: 'many', parameters: { $defs: { 'A/B~C': { type: 'integer' } }, properties: aliases } }])
     assert.deepEqual(many.specs[0].params.slice(-2).map((p) => p.type), ['int', 'Any'])

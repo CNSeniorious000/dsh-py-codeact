@@ -746,9 +746,12 @@ console.log('prompt:')
     assert.equal(toolSpecs([{ name: 'outer', output: wrapped }]).specs[0].returns, 'OuterOutput')
     assert.equal(toolSpecs([{ name: 'inner', output: local }]).specs[0].returns, 'int')
     const referenced = { $ref: '#/definitions/Envelope', definitions: { Envelope: envelope(reference), Result: payload } }
-    const { specs, envelopes } = toolSpecs([{ name: 'wrapped', output: referenced }])
-    assert.ok(envelopes.has('wrapped'), 'a referenced envelope is unwrapped at runtime too')
-    assert.equal(specs[0].returns, 'WrappedOutput')
+    const { specs, envelopes } = toolSpecs([{ name: 'wrapped', output: referenced }, { name: 'plain', output: { type: 'object' } }])
+    const structuredContent = { merchants: ['example'], total: 1 }
+    const value = { content: [], structuredContent }
+    assert.deepEqual(toolCallReply({ value }, envelopes.has('wrapped')), { ok: true, value: structuredContent })
+    assert.deepEqual(toolCallReply({ value }, envelopes.has('plain')), { ok: true, value })
+    assert.equal(specs.find((spec) => spec.name === 'wrapped').returns, 'WrappedOutput')
     console.log('  ok   an MCP envelope is unwrapped, in the annotation and at run time')
   } catch (error) {
     failures += 1

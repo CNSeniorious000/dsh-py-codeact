@@ -740,6 +740,11 @@ console.log('prompt:')
     // No declared payload means the client has only the text blocks to hand over, so `str` is the
     // whole truth. Not every server declares an output schema; this is the common case in the wild.
     assert.match(rendered, /async def ping\(\) -> str/, 'an envelope with no payload resolves to its text')
+    const reference = { $ref: '#/definitions/Result' }
+    const wrapped = { ...envelope(reference), definitions: { Result: payload } }
+    const local = { ...envelope({ ...reference, definitions: { Result: { type: 'integer' } } }), definitions: wrapped.definitions }
+    assert.equal(toolSpecs([{ name: 'outer', output: wrapped }]).specs[0].returns, 'OuterOutput')
+    assert.equal(toolSpecs([{ name: 'inner', output: local }]).specs[0].returns, 'int')
     console.log('  ok   an MCP envelope is unwrapped, in the annotation and at run time')
   } catch (error) {
     failures += 1
@@ -927,18 +932,24 @@ console.log('a parameter carries its prose to `name?`, not to the prompt:')
 
   await checkDoc('show bounds on the field they constrain and keep IPython help in sync', async () => {
     const schemas = [{ name: 'search', parameters: {
-      $defs: { Filters: { type: 'object', properties: {
-        score: { anyOf: [{ type: 'number', exclusiveMinimum: 0, maximum: 1 }, { type: 'null' }] },
+      $defs: { Score: { type: 'number', exclusiveMinimum: 0, maximum: 1 }, Filters: { type: 'object', properties: {
+        score: { anyOf: [{ $ref: '#/$defs/Score', maximum: 2 }, { type: 'null' }] },
         tags: { type: 'array', items: { type: 'string', maxLength: 20 }, minItems: 1, maxItems: 4 },
       }, required: ['score'] } },
       properties: {
         filters: { $ref: '#/$defs/Filters' },
+        query: { type: ['null', 'string'], minLength: 2, maxLength: 40 },
+        cursor: { type: ['string', 'null'] },
+        threshold: { $ref: '#/$defs/Score', maximum: 0.5 },
         limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Number of results' },
         mixed: { oneOf: [{ type: 'number', maximum: 10 }, { type: 'string' }] },
       }, required: ['filters'],
     } }]
     const block = renderToolsSection(schemas)
     assert.ok(block.includes('filters: SearchArgsFilters,'))
+    assert.ok(block.includes('query: str | None = ...,  # 2 <= len(query) <= 40 if not None'))
+    assert.ok(block.includes('cursor: str | None = ...,'))
+    assert.ok(block.includes('threshold: float = ...,  # 0 < threshold <= 0.5'))
     assert.ok(block.includes('score: float | None  # 0 < score <= 1 if not None'))
     assert.ok(block.includes('tags: NotRequired[list[str]]  # 1 <= len(tags) <= 4'))
     assert.ok(block.includes('limit: int = ...,  # Number of results (1 <= limit <= 100)'))

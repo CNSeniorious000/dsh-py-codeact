@@ -10,6 +10,30 @@ function decode(parts) {
 }
 
 describe('irreversible JSON code deltas', () => {
+  test('a provider may normalize a rejected call but cannot replace its streamed code', () => {
+    assert.ok(CodeDeltas.matchesFinal('{ "code": "a" }', '{"code":"a"}'))
+    assert.ok(CodeDeltas.matchesFinal('{"code":', '{"code":'))
+    assert.equal(CodeDeltas.matchesFinal('{"code":', '{}'), false)
+    assert.equal(CodeDeltas.matchesFinal('{"code":"a","code":"b"}', '{"code":"b"}'), false)
+    assert.equal(CodeDeltas.matchesFinal('{"code":"a"}', '{"code":"b"}'), false)
+    assert.equal(CodeDeltas.matchesFinal('{"code":"a","description":"x"}', '{"code":"b"}'), false)
+  })
+
+  test('normalizing an interrupted code string cannot replace its prefix or suffix', () => {
+    const decoder = new CodeDeltas(), start = '{"code": "print(1)\\n', end = '\\ud800","code":"other"}'
+    assert.equal(decoder.feed(start), 'print(1)\n')
+    assert.throws(() => decoder.feed(end), /surrogate/)
+    assert.equal(CodeDeltas.matchesFinal(start + end, '{"code":"other"}'), false)
+    assert.equal(CodeDeltas.matchesFinal(start + '\\ud800","code":"print(1)\\nother"}', '{"code":"print(1)\\nother"}'), false)
+    assert.equal(CodeDeltas.matchesFinal(start + '\\ud800","code":"print(1)\\nother\\ud800"}', '{"code":"print(1)\\nother\\ud800"}'), false)
+    assert.ok(CodeDeltas.matchesFinal(start + '\\ud800"}', '{"code":"print(1)\\n\\ud800"}'))
+    for (const source of ['\\ud800', '\\udc00tail', '\ud800\\"end']) {
+      const first = start + source + '"', changed = first + ',"co\\u0064e":"print(1)\\n' + source + 'extra","description":"x"}'
+      assert.equal(CodeDeltas.matchesFinal(changed, JSON.stringify(JSON.parse(changed))), false)
+      assert.ok(CodeDeltas.matchesFinal(first + '}', JSON.stringify(JSON.parse(first + '}'))))
+    }
+  })
+
   const examples = [
     { code: '', description: '' },
     { code: "await foo(1)\nfor value in (2, 3):\n    await bar(value)\n", description: 'Execute code' },

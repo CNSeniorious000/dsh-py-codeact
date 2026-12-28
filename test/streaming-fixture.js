@@ -13,8 +13,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // Every lifecycle and model step below belongs to the installed, unmodified host.
-// A single model step per run keeps lifecycle failures attributable to their originating request.
-export async function createHost({ stream, streaming = true, id = 'streaming-test', config = {}, setup, persistence = true } = {}) {
+// By default, a single model step per run keeps lifecycle failures attributable to their originating request.
+export async function createHost({ stream, maxSteps = 1, streaming = true, id = 'streaming-test', config = {}, setup, persistence = true } = {}) {
   const ctx = new Context(), directory = await mkdtemp(join(tmpdir(), 'dsh-streaming-'))
   try {
     if (SessionData) await ctx.plugin(SessionData)
@@ -41,7 +41,7 @@ export async function createHost({ stream, streaming = true, id = 'streaming-tes
       finally { await file.close() }
     })
     await ctx.plugin(plugin, { streaming, ...config })
-    ctx.on('agent/pre-step', async (payload, next) => payload.step > 1 ? { kind: 'reject' } : next())
+    ctx.on('agent/pre-step', async (payload, next) => payload.step > maxSteps ? { kind: 'reject' } : next())
     const frames = []
     ctx.on('agent/assistant-stream', ({ frame }) => { frames.push(frame) }, { global: true })
     await ctx.plugin(AgentLoop, { maxParallelToolCalls: 1 })

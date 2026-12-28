@@ -19,7 +19,7 @@ describe('irreversible JSON code deltas', () => {
     assert.equal(CodeDeltas.matchesFinal('{"code":"a","description":"x"}', '{"code":"b"}'), false)
   })
 
-  test('normalizing an interrupted code string cannot replace an emitted prefix', () => {
+  test('normalizing an interrupted code string cannot replace its prefix or suffix', () => {
     const decoder = new CodeDeltas(), start = '{"code": "print(1)\\n', end = '\\ud800","code":"other"}'
     assert.equal(decoder.feed(start), 'print(1)\n')
     assert.throws(() => decoder.feed(end), /surrogate/)
@@ -27,6 +27,11 @@ describe('irreversible JSON code deltas', () => {
     assert.equal(CodeDeltas.matchesFinal(start + '\\ud800","code":"print(1)\\nother"}', '{"code":"print(1)\\nother"}'), false)
     assert.equal(CodeDeltas.matchesFinal(start + '\\ud800","code":"print(1)\\nother\\ud800"}', '{"code":"print(1)\\nother\\ud800"}'), false)
     assert.ok(CodeDeltas.matchesFinal(start + '\\ud800"}', '{"code":"print(1)\\n\\ud800"}'))
+    for (const source of ['\\ud800', '\\udc00tail', '\ud800\\"end']) {
+      const first = start + source + '"', changed = first + ',"co\\u0064e":"print(1)\\n' + source + 'extra","description":"x"}'
+      assert.equal(CodeDeltas.matchesFinal(changed, JSON.stringify(JSON.parse(changed))), false)
+      assert.ok(CodeDeltas.matchesFinal(first + '}', JSON.stringify(JSON.parse(first + '}'))))
+    }
   })
 
   const examples = [

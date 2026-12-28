@@ -559,7 +559,11 @@ await scenario('stream-admission-denial-never-falls-back', {
 
 let retryEffect, retryCalls = 0
 await scenario('admitted-provider-error-vetoes-retry', {
-  setup({ ctx }) { ctx.on('agent/request-error', () => { retryCalls++; return { kind: 'retry' } }) },
+  setup({ ctx }) {
+    const retry = () => { retryCalls++; return { kind: 'retry' } }
+    ctx.on('agent/request-error', retry)
+    ctx.on('agent/request-finish', ({ reason }, next) => reason.kind === 'error' || reason.kind === 'aborted' ? retry() : next())
+  },
   async *stream() {
     yield delta('{"code":"' + encode("from __dsh__.tools import probe\nawait probe(value='retained')\n"))
     await retryEffect('retained')
@@ -579,7 +583,9 @@ for (const mode of ['adapter', 'middleware']) {
   await scenario(`${mode}-error-survives-cleanup-flush-failures`, {
     setup({ ctx }) {
       ctx.on('session/flush', () => { if ([2, 3].includes(++flushes)) throw new Error(`storage failed ${flushes}`) })
-      ctx.on('agent/request-error', () => { retryCalls++; return { kind: 'retry' } })
+      const retry = () => { retryCalls++; return { kind: 'retry' } }
+      ctx.on('agent/request-error', retry)
+      ctx.on('agent/request-finish', ({ reason }, next) => reason.kind === 'error' || reason.kind === 'aborted' ? retry() : next())
       if (mode === 'middleware') ctx.on('llm/stream', async function* (_options, next) {
         for await (const chunk of next()) {
           if (chunk.type === 'finish' && chunk.reason.kind === 'error') throw new Error(original)

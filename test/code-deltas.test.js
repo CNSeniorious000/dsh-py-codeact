@@ -10,6 +10,15 @@ function decode(parts) {
 }
 
 describe('irreversible JSON code deltas', () => {
+  test('a provider may normalize a rejected call but cannot replace its streamed code', () => {
+    assert.ok(CodeDeltas.matchesFinal('{ "code": "a" }', '{"code":"a"}'))
+    assert.ok(CodeDeltas.matchesFinal('{"code":', '{"code":'))
+    assert.equal(CodeDeltas.matchesFinal('{"code":', '{}'), false)
+    assert.equal(CodeDeltas.matchesFinal('{"code":"a","code":"b"}', '{"code":"b"}'), false)
+    assert.equal(CodeDeltas.matchesFinal('{"code":"a"}', '{"code":"b"}'), false)
+    assert.equal(CodeDeltas.matchesFinal('{"code":"a","description":"x"}', '{"code":"b"}'), false)
+  })
+
   const examples = [
     { code: '', description: '' },
     { code: "await foo(1)\nfor value in (2, 3):\n    await bar(value)\n", description: 'Execute code' },

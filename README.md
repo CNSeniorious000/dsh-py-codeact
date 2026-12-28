@@ -264,6 +264,8 @@ Truncation, malformed arguments, disconnects, and cancellation abort pending sou
 
 When a completed response contains malformed streaming arguments, the model receives a tool error and can continue in the same turn. Other Python calls in that response are refused because a replacement call could repeat an already executed prefix.
 
+The 12 MiB raw argument limit still applies after a decoding error. The plugin allows up to 30 seconds and 24 MiB of serialized chunks for the rest of the response, including the provider's final copy of the arguments. Exceeding these limits or changing the streamed code stops the request.
+
 Only the first streamed Python call in a response executes while it generates; any further calls in that response are dispatched by the host after the message, each as an ordinary whole cell. Other direct tools remain unavailable in exclusive CodeAct mode. The generated tool description and SDK instructions explain these rules to the model. A configured `python` or `command` interpreter must supply [`partial-python~=0.1.0`](https://github.com/promplate/partial-python) as well as IPython and objprint; the default `uv` setup installs them from the worker's PEP 723 metadata.
 
 ## Cancellation

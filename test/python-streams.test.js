@@ -1,6 +1,44 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PythonStreams } from '../lib/python-streams.js'
+import { guardResponse, PythonStreams } from '../lib/python-streams.js'
+
+describe('response after a rejected Python call', () => {
+  test('the remaining budget covers every block and cannot restart on another chunk', async () => {
+    const frame = { type: 'text-delta', index: 1, text: '😺' }
+    let closed = false
+    async function* stream() { try { while (true) yield frame } finally { closed = true } }
+    const response = guardResponse(stream(), { bytes: Buffer.byteLength(JSON.stringify(frame)) })
+    await response.next()
+    const state = { signal: new AbortController().signal }
+    response.drain(state)
+    assert.equal((await response.next()).value, frame)
+    response.drain(state)
+    await assert.rejects(response.next(), /drain limit/)
+    assert.ok(closed)
+  })
+
+  test('a stalled adapter cannot hold the turn open, even when return waits behind next', async () => {
+    const controller = new AbortController(), calls = [], stalled = Promise.withResolvers()
+    let closed = false
+    async function* stream() { try { await stalled.promise } finally { closed = true } }
+    const response = guardResponse(stream(), { timeoutMs: 25 })
+    response.drain({ signal: controller.signal, agent: { cancel(reason, options) { calls.push([reason.kind, options]); controller.abort(reason) } } })
+    try {
+      await assert.rejects(response.next(), /Timed out draining/)
+      assert.deepEqual(calls, [['hook', { keepInbox: true }]])
+    } finally { stalled.resolve() }
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(closed)
+  })
+
+  test('cancelling a stalled read closes the adapter without cancelling the agent again', async () => {
+    const controller = new AbortController(), reason = new Error('cancelled'), closed = Promise.withResolvers()
+    const response = guardResponse({ [Symbol.asyncIterator]() { return this }, next() { controller.abort(reason); return new Promise(() => {}) }, return() { closed.resolve() } })
+    response.drain({ signal: controller.signal })
+    await assert.rejects(response.next(), error => error === reason)
+    await closed.promise
+  })
+})
 
 function fixture() {
   const service = new PythonStreams(), agent = { id: 'agent' }

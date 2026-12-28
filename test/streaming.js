@@ -654,6 +654,36 @@ await scenario('nested-turn-completion-survives-final-join', {
   assert.equal(dispatches.filter(({ name }) => name === 'finish_turn').length, 1)
 })
 
+for (const [name, suffix] of [['missing-description', '"}'], ['duplicate-field', '","description":"a","description":"b"}'], ['invalid-escape', '\\q"}'], ['wrong-type', '","description":42}'], ['unknown-field', '","extra":1}']]) {
+  let effect
+  await scenario(name, {
+    maxSteps: 2,
+    async *stream(request, attempt) {
+      if (attempt === 1) {
+        const code = "from __dsh__.tools import probe\nawait probe(value='once')\n"
+        yield delta('{"code":"' + encode(code))
+        await effect('once')
+        yield delta(suffix)
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'python-1', name: 'python', arguments: '{"code":"' + encode(code) + suffix } }
+        if (name === 'missing-description') yield { ...delta(JSON.stringify({ code, description: 'Reissued' }), 'replacement'), index: 1 }
+      } else {
+        assert.match(JSON.stringify(request), /Python streaming recovery/)
+        assert.ok(request.messages.some(message => message.role === 'tool' && message.isError && message.source.callId === 'python-1'))
+        yield delta(JSON.stringify({ code: "await probe(value='continued')\n", description: 'Continue after the error' }), 'next')
+      }
+      yield finish()
+    },
+  }, async ({ host, effects, observed }) => {
+    effect = observed
+    await host.run({ signal: AbortSignal.timeout(15000) })
+    assert.equal(host.requests, 2)
+    assert.deepEqual(effects.map(({ value }) => value), ['once', 'continued'])
+    const results = host.events.filter(event => event.type === 'tool/result').map(event => event.data.message)
+    assert.deepEqual(results.map(result => result.isError), name === 'missing-description' ? [true, true, false] : [true, false])
+    assert.match(JSON.stringify(results[0].content), /description|arguments|JSON|escape/i)
+  })
+}
+
 for (const mode of ['malformed-final-json', 'final-policy-denial']) {
   let contextSeen
   await scenario(mode, {
@@ -676,9 +706,8 @@ for (const mode of ['malformed-final-json', 'final-policy-denial']) {
     },
   }, async ({ host, effects, observed }) => {
     contextSeen = observed
-    const first = host.run({ signal: AbortSignal.timeout(15000) })
-    if (mode === 'malformed-final-json') await assert.rejects(first)
-    else await first
+    await host.run({ signal: AbortSignal.timeout(15000) })
+    assert.equal(host.events.findLast(event => event.type === 'tool/result').data.message.isError, true)
     await host.run({ signal: AbortSignal.timeout(15000) })
     assert.deepEqual(effects.map(({ value }) => value), ['inside', 'enter,exit'])
   })
